@@ -1,0 +1,68 @@
+================================================================================
+项目背景：STM32F103RCT6 通过 UART4 与 ESP8266 WiFi 模块通信
+文档依据：Espressif IoT AT指令集_v0.1.5.pdf
+生成目的：为 VS Code AI 助手提供上下文，辅助编写串口驱动、AT指令状态机及网络通信代码。
+================================================================================
+
+一、 硬件与底层配置说明 (STM32F103RCT6)
+1. 外设选择：UART4
+2. 引脚分配（STM32F103RCT6 LQFP64封装）：
+   - UART4_TX : PC10
+   - UART4_RX : PC11
+3. 串口参数（默认）：
+   - 波特率：115200 bps
+   - 数据位：8
+   - 停止位：1
+   - 校验位：无
+   - 流控：无
+4. 通信机制建议：
+   - 采用中断接收（HAL_UART_Receive_IT）或 DMA+空闲中断（IDLE）接收ESP8266的响应。
+   - 需要一个串口接收环形缓冲区（Ring Buffer）。
+   - 需要实现字符串匹配函数（查找 "OK", "ERROR", "+IPD", ">" 等关键标识符）。
+
+二、 AT 指令规范与响应格式
+1. 命令格式（注意：非每条指令都有四种格式）：
+   - 测试命令：AT+<x>=?   (返回参数范围)
+   - 查询命令：AT+<x>?    (返回当前值)
+   - 设置命令：AT+<x>=<...> (设置参数)
+   - 执行命令：AT+<x>     (执行功能)
+2. 默认响应：
+   - 成功：返回 "OK" (结尾通常带 \r\n)
+   - 失败：返回 "ERROR"
+3. 数据格式：字符串需使用双引号括起来，如 AT+CWJAP="SSID","PASSWORD"。
+
+三、 核心 AT 指令列表（AI需据此生成函数）
+
+1. 基础指令
+   - AT：测试启动，响应 OK
+   - AT+RST：重启模块，响应 OK
+   - AT+GMR：查看版本信息，响应 <number> OK
+   
+2. WiFi 功能指令
+   - AT+CWMODE=<mode>：选择WIFI模式。（1:Station, 2:AP, 3:AP+Station）。注意：需重启生效。
+   - AT+CWJAP=<ssid>,<pwd>：加入AP。响应 OK 或 ERROR。
+   - AT+CWLAP：列出当前可用AP。响应 +CWLAP:<ecn>,<ssid>,<rssi> 并附带 OK。
+   - AT+CWQAP：退出与AP的连接。响应 OK。
+   - AT+CWSAP=<ssid>,<pwd>,<chl>,<ecn>：设置AP模式参数（仅在AP模式下有效）。
+   - AT+CWLIF：查看已接入设备的IP。
+
+3. TCP/IP 工具箱指令
+   - AT+CIPSTATUS：获取连接状态。返回 STATUS:<stat> 以及 +CIPSTATUS:<id>,<type>,<addr>,<port>,<tetype>。
+   - AT+CIPSTART=<type>,<addr>,<port>：建立TCP/UDP连接。（type: "TCP"或"UDP"）。成功返回 OK，已存在返回 ALREAY CONNECT。
+   - AT+CIPSEND=<length>：发送数据。返回 ">" 后开始接收串口数据，长度满后发送。成功返回 SEND OK。
+   - AT+CIPCLOSE：关闭TCP或UDP。单路连接直接执行，多路连接带 <id>。
+   - AT+CIFSR：获取本地IP地址（Station模式下有效）。
+   - AT+CIPMUX=<mode>：启动多连接（0:单路, 1:多路）。需在断开所有连接时设置。
+   - AT+CIPSERVER=<mode>,<port>：配置为服务器（mode: 0关闭, 1开启，port缺省333）。需先设置 AT+CIPMUX=1。
+   - AT+CIPMODE=<mode>：设置传输模式（0:普通模式, 1:透传模式）。
+   - AT+CIPSTO=<time>：设置服务器超时时间。
+
+4. 透传模式（Pass-through Mode）
+   - 进入条件：AT+CIPMODE=1 -> AT+CIPSEND -> 返回 ">" 后，串口发送的任何数据将直接透传到网络。
+   - 退出条件：发送连续的一包 "+++"（不要带回车换行），退出透传并返回指令模式。
+   - 注意：透传模式仅能在单连接模式（CIPMUX=0）下使用，每包数据以20ms间隔区分，最大2048字节。
+
+5. 网络数据接收格式
+   - 格式：+IPD,<len>:<data>
+   - 多路连接时：+IPD,<id>,<len>:<data>
+   - AI编写解析代码时，需针对 "+IPD," 进行字符串截取，获取长度和数据内容。

@@ -7,6 +7,7 @@
 
 #include "stm32f10x_it.h"
 #include "battery_rs485.h"
+#include "inverter_modbus.h"
 
 void NMI_Handler(void)
 {
@@ -51,4 +52,5 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
     Battery_RS485_SysTickHandler();
+    Inverter_Modbus_SysTickHandler();
 }

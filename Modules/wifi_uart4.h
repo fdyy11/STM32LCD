@@ -12,6 +12,8 @@ void WiFi_UART4_SendBytes(const uint8_t *data, uint16_t length);
 void WiFi_UART4_SendString(const char *text);
 uint16_t WiFi_UART4_ReadBytes(uint8_t *data, uint16_t length);
 uint16_t WiFi_UART4_Available(void);
+void WiFi_UART4_PollService(void);
+uint8_t WiFi_UART4_IsConnected(void);
 void UART4_IRQHandler(void);
 
 #endif

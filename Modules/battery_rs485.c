@@ -189,6 +189,14 @@ static void end_rs485_transmit(void) {
     USART3->CR1 |= USART_CR1_RE | USART_CR1_RXNEIE;
 }
 
+static uint8_t usart3_wait_flag(uint32_t flag) {
+    uint32_t guard = 1000000u;
+    while((USART3->SR & flag) == 0u && guard != 0u) {
+        guard--;
+    }
+    return (uint8_t)(guard != 0u);
+}
+
 static uint8_t take_received_frame(uint8_t *frame, uint16_t *length) {
     uint8_t ready;
     NVIC_DisableIRQ(USART3_IRQn);
@@ -207,7 +215,7 @@ static uint8_t take_received_frame(uint8_t *frame, uint16_t *length) {
     return ready;
 }
 
-static void send_request(uint8_t cid2) {
+static uint8_t send_request(uint8_t cid2) {
     uint8_t frame[18];
     uint16_t length = make_request(current_address(), cid2, frame);
 
@@ -216,11 +224,19 @@ static void send_request(uint8_t cid2) {
     GPIOB->BSRR = 1u << 0u;
     send_led_pulse_deadline = battery_tick_ms + 100u;
     for(uint16_t i = 0u; i < length; i++) {
-        while((USART3->SR & USART_SR_TXE) == 0u) {
+        if(!usart3_wait_flag(USART_SR_TXE)) {
+            end_rs485_transmit();
+            g_battery_data.last_error = BATTERY_ERROR_TIMEOUT;
+            g_battery_data.timeout_count++;
+            return 0u;
         }
         USART3->DR = frame[i];
     }
-    while((USART3->SR & USART_SR_TC) == 0u) {
+    if(!usart3_wait_flag(USART_SR_TC)) {
+        end_rs485_transmit();
+        g_battery_data.last_error = BATTERY_ERROR_TIMEOUT;
+        g_battery_data.timeout_count++;
+        return 0u;
     }
     end_rs485_transmit();
 
@@ -228,16 +244,25 @@ static void send_request(uint8_t cid2) {
     next_action_ms = battery_tick_ms + BATTERY_RESPONSE_TIMEOUT_MS;
     response_started_ms = battery_tick_ms;
     poll_state = POLL_WAIT_RESPONSE;
+    return 1u;
 }
 
 void Battery_RS485_SendBytes(const uint8_t *data, uint16_t length) {
     begin_rs485_transmit();
     for(uint16_t i = 0u; i < length; i++) {
-        while((USART3->SR & USART_SR_TXE) == 0u) {
+        if(!usart3_wait_flag(USART_SR_TXE)) {
+            end_rs485_transmit();
+            g_battery_data.last_error = BATTERY_ERROR_TIMEOUT;
+            g_battery_data.timeout_count++;
+            return;
         }
         USART3->DR = data[i];
     }
-    while((USART3->SR & USART_SR_TC) == 0u) {
+    if(!usart3_wait_flag(USART_SR_TC)) {
+        end_rs485_transmit();
+        g_battery_data.last_error = BATTERY_ERROR_TIMEOUT;
+        g_battery_data.timeout_count++;
+        return;
     }
     end_rs485_transmit();
 }
@@ -754,7 +779,13 @@ void Battery_RS485_PollService(void) {
 
     if(poll_state == POLL_INTERFRAME_GAP &&
        time_reached(now, next_action_ms)) {
-        send_request(poll_commands[command_index]);
+        if(!send_request(poll_commands[command_index])) {
+            if(retry_count < BATTERY_RETRY_LIMIT) {
+                schedule_retry(now);
+            } else {
+                finish_command(now);
+            }
+        }
         return;
     }
 

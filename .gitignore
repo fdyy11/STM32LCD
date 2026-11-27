@@ -2,6 +2,7 @@
 build/
 out/
 cmake-build-*/
+.venv/
 
 # 编译生成的文件
 *.o

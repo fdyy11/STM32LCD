@@ -21,7 +21,7 @@ typedef struct {
     uint8_t valid;
 } BatteryPageLine;
 
-static BatteryPageLine battery_page_lines[8];
+static BatteryPageLine battery_page_lines[9];
 
 static uint16_t battery_text_width(const char *text)
 {
@@ -128,6 +128,12 @@ void battery_page_update(BatteryPage page)
 {
     char text[96], first[24], second[24];
     BatteryAnalogData *analog = &g_battery_data.analog;
+    uint8_t battery_online = g_battery_data.successful_responses != 0u &&
+                             g_battery_data.last_error == BATTERY_ERROR_NONE;
+
+    battery_page_part(8u, 126u, 8u, 140u,
+                      battery_online ? "电池通讯正常" : "电池通讯异常",
+                      battery_online ? COLOR_GREEN : COLOR_RED);
 
     if(page == BATTERY_PAGE_SUMMARY) {
         battery_percent(first, sizeof(first), analog->system_soc_percent,
@@ -184,15 +190,6 @@ void battery_page_update(BatteryPage page)
                           !g_battery_data.address_valid || !battery_field_available(BATTERY_ANALOG_TOTAL_CURRENT) ? COLOR_GRAY :
                           analog->system_current_ma > 0 ? COLOR_GREEN :
                           analog->system_current_ma < 0 ? COLOR_ORANGE : COLOR_CYAN);
-
-        (void)snprintf(text, sizeof(text), "\xE9\x80\x9A\xE8\xAE\xAF\xE6\x83\x85\xE5\x86\xB5:%s",
-                       g_battery_data.last_error != BATTERY_ERROR_NONE
-                           ? "\xE5\xBC\x82\xE5\xB8\xB8"
-                           : g_battery_data.successful_responses != 0u
-                               ? "\xE6\xAD\xA3\xE5\xB8\xB8" : "--");
-        battery_page_line(6u, 184u, text,
-                          g_battery_data.last_error != BATTERY_ERROR_NONE ? COLOR_RED :
-                          g_battery_data.successful_responses != 0u ? COLOR_GREEN : COLOR_GRAY);
 
         if(g_battery_data.basic.available)
             (void)snprintf(first, sizeof(first), "%u", (unsigned int)g_battery_data.basic.battery_count);
